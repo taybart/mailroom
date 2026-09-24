@@ -1,0 +1,4 @@
+# build output: app bundle, icns, masked icon, binaries
+/build/
+
+.DS_Store
