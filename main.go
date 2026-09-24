@@ -48,7 +48,10 @@ func main() {
 			fmt.Printf("args: %q\n", d.Args)
 		}
 		if len(cfg.Files) > 1 {
-			fmt.Printf("from: %s\n", strings.Join(cfg.Files, ", "))
+			fmt.Printf("from: %s\n", displayAll(cfg.Files))
+		}
+		if len(cfg.Missing) > 0 {
+			fmt.Printf("missing: %s\n", displayAll(cfg.Missing))
 		}
 	case cmd == "config":
 		p, err := rules.Ensure()
@@ -87,4 +90,12 @@ func orDash(s, dflt string) string {
 		return dflt
 	}
 	return s
+}
+
+func displayAll(paths []string) string {
+	short := make([]string, len(paths))
+	for i, p := range paths {
+		short[i] = rules.Display(p)
+	}
+	return strings.Join(short, ", ")
 }

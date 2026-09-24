@@ -17,6 +17,8 @@ type Config struct {
 	Rules []Rule
 	// Files lists every config file that was read, main file first.
 	Files []string
+	// Missing lists includes that matched no file, resolved to full paths.
+	Missing []string
 }
 
 type Rule struct {

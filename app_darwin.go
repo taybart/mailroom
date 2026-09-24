@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,7 +23,16 @@ import (
 // Cocoa must run on the main thread.
 func init() { runtime.LockOSThread() }
 
-const maxRecent = 10
+const (
+	maxRecent = 10
+	maxFiles  = 10
+)
+
+// fileStatus is one row of the Config Files submenu.
+type fileStatus struct {
+	path    string
+	missing bool
+}
 
 type entry struct {
 	url string
@@ -36,9 +46,12 @@ type app struct {
 	bypass    bool
 	recent    []entry // newest first
 	configErr error
+	files     []fileStatus
+	summary   string // last logged config state
 
-	mErr, mDefault, mBypass *systray.MenuItem
-	mRecent                 [maxRecent]*systray.MenuItem
+	mErr, mDefault, mBypass, mFilesMenu *systray.MenuItem
+	mRecent                             [maxRecent]*systray.MenuItem
+	mFiles                              [maxFiles]*systray.MenuItem
 }
 
 func runApp() {
@@ -61,11 +74,43 @@ func setupLog() {
 	log.SetOutput(io.MultiWriter(os.Stderr, f))
 }
 
-func (a *app) handle(u string) {
-	cfg, cfgErr := rules.Load()
-	if cfgErr != nil {
-		log.Printf("config error, sending to browser: %v", cfgErr)
+// load reads the config and records which files it came from. The file
+// state is logged only when it changes, since this runs on every link and
+// on a timer.
+func (a *app) load() *rules.Config {
+	cfg, err := rules.Load()
+
+	var files []fileStatus
+	var loaded, missing []string
+	for _, p := range cfg.Files {
+		files = append(files, fileStatus{path: p})
+		loaded = append(loaded, rules.Display(p))
 	}
+	for _, p := range cfg.Missing {
+		files = append(files, fileStatus{path: p, missing: true})
+		missing = append(missing, rules.Display(p))
+	}
+	summary := "config: loaded " + strings.Join(loaded, ", ")
+	if len(missing) > 0 {
+		summary += "; missing " + strings.Join(missing, ", ")
+	}
+	if err != nil {
+		summary = fmt.Sprintf("config error, sending links to %s: %v", cfg.Browser, err)
+	}
+
+	a.mu.Lock()
+	changed := summary != a.summary
+	a.summary, a.configErr, a.files = summary, err, files
+	a.mu.Unlock()
+	if changed {
+		log.Print(summary)
+		a.render()
+	}
+	return cfg
+}
+
+func (a *app) handle(u string) {
+	cfg := a.load()
 
 	a.mu.Lock()
 	bypass := a.bypass
@@ -79,7 +124,6 @@ func (a *app) handle(u string) {
 	log.Printf("%s -> %s (%s) [%s] err=%v", u, d.URL, orDash(d.App, "system"), orDash(d.Rule, "fallback"), err)
 
 	a.mu.Lock()
-	a.configErr = cfgErr
 	a.recent = append([]entry{{u, d, err}}, a.recent...)
 	if len(a.recent) > maxRecent {
 		a.recent = a.recent[:maxRecent]
@@ -103,6 +147,12 @@ func (a *app) onReady() {
 		a.mRecent[i].Hide()
 		go a.onRecentClick(i)
 	}
+	a.mFilesMenu = systray.AddMenuItem("Config Files", "Files the config was read from")
+	for i := range a.mFiles {
+		a.mFiles[i] = a.mFilesMenu.AddSubMenuItem("", "Open in editor")
+		a.mFiles[i].Hide()
+		go a.onFileClick(i)
+	}
 	systray.AddSeparator()
 	mEdit := systray.AddMenuItem("Edit Config…", rules.Path())
 	mLog := systray.AddMenuItem("Show Log", rules.LogPath())
@@ -115,9 +165,10 @@ func (a *app) onReady() {
 
 	go func() {
 		// There's no menu-will-open hook, so poll for changes made in
-		// System Settings.
+		// System Settings or to the config files.
 		for {
 			a.refreshDefault()
+			a.load()
 			time.Sleep(5 * time.Second)
 		}
 	}()
@@ -168,9 +219,22 @@ func (a *app) onRecentClick(i int) {
 		if u == "" {
 			continue
 		}
-		cfg, _ := rules.Load()
-		if err := opener.Open(cfg.InBrowser(u)); err != nil {
+		if err := opener.Open(a.load().InBrowser(u)); err != nil {
 			log.Print(err)
+		}
+	}
+}
+
+func (a *app) onFileClick(i int) {
+	for range a.mFiles[i].ClickedCh {
+		a.mu.Lock()
+		var f fileStatus
+		if i < len(a.files) {
+			f = a.files[i]
+		}
+		a.mu.Unlock()
+		if f.path != "" && !f.missing {
+			exec.Command("open", "-t", f.path).Start()
 		}
 	}
 }
@@ -191,6 +255,28 @@ func (a *app) render() {
 		a.mBypass.Check()
 	} else {
 		a.mBypass.Uncheck()
+	}
+	nMissing := 0
+	for i, m := range a.mFiles {
+		if i >= len(a.files) {
+			m.Hide()
+			continue
+		}
+		f := a.files[i]
+		if f.missing {
+			nMissing++
+			m.SetTitle("✗ " + rules.Display(f.path) + " (not found)")
+			m.Disable()
+		} else {
+			m.SetTitle("✓ " + rules.Display(f.path))
+			m.Enable()
+		}
+		m.Show()
+	}
+	if nMissing > 0 {
+		a.mFilesMenu.SetTitle(fmt.Sprintf("Config Files (%d missing)", nMissing))
+	} else {
+		a.mFilesMenu.SetTitle("Config Files")
 	}
 	for i, m := range a.mRecent {
 		if i >= len(a.recent) {

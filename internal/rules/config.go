@@ -52,7 +52,9 @@ func Load() (*Config, error) {
 	}
 	c, err := parse(data, p, nil)
 	if err != nil {
-		return fallback(data), err
+		c = fallback(data)
+		c.Files = []string{p}
+		return c, err
 	}
 	c.finish()
 	return c, nil

@@ -85,6 +85,9 @@ app = "B"
 	if !reflect.DeepEqual(c.Files, wantFiles) {
 		t.Errorf("files = %q, want %q", c.Files, wantFiles)
 	}
+	if want := []string{filepath.Join(dir, "not-on-this-machine.toml")}; !reflect.DeepEqual(c.Missing, want) {
+		t.Errorf("missing = %q, want %q", c.Missing, want)
+	}
 	if d := c.Route("https://x.corp.example/"); d.Rule != "Work" || d.App != "com.vivaldi.Vivaldi" {
 		t.Errorf("Work rule routed to %+v", d)
 	}

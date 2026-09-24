@@ -45,7 +45,7 @@ func (c *Config) finish() {
 func parse(data []byte, path string, stack []string) (*Config, error) {
 	prefix := ""
 	if path != "" {
-		prefix = display(path) + ": "
+		prefix = Display(path) + ": "
 	}
 	var f file
 	md, err := toml.Decode(string(data), &f)
@@ -66,13 +66,21 @@ func parse(data []byte, path string, stack []string) (*Config, error) {
 	stack = append(stack, path)
 	var included []Rule
 	for _, pattern := range f.Include {
-		paths, err := expand(pattern, filepath.Dir(path))
+		full, err := resolve(pattern, filepath.Dir(path))
 		if err != nil {
 			return nil, fmt.Errorf("%sinclude %q: %w", prefix, pattern, err)
 		}
+		// Glob returns a literal path only if it exists.
+		paths, err := filepath.Glob(full)
+		if err != nil {
+			return nil, fmt.Errorf("%sinclude %q: %w", prefix, pattern, err)
+		}
+		if len(paths) == 0 {
+			c.Missing = append(c.Missing, full)
+		}
 		for _, p := range paths {
 			if slices.Contains(stack, p) {
-				return nil, fmt.Errorf("%sinclude cycle through %s", prefix, display(p))
+				return nil, fmt.Errorf("%sinclude cycle through %s", prefix, Display(p))
 			}
 			data, err := os.ReadFile(p)
 			if err != nil {
@@ -90,29 +98,30 @@ func parse(data []byte, path string, stack []string) (*Config, error) {
 			}
 			included = append(included, inc.Rules...)
 			c.Files = append(c.Files, inc.Files...)
+			c.Missing = append(c.Missing, inc.Missing...)
 		}
 	}
 	c.Rules = append(included, f.Rules...)
 	return c, nil
 }
 
-// expand resolves an include pattern to the files that exist, sorted.
-func expand(pattern, dir string) ([]string, error) {
+// resolve turns an include pattern into an absolute one.
+func resolve(pattern, dir string) (string, error) {
 	if rest, ok := strings.CutPrefix(pattern, "~/"); ok {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		pattern = filepath.Join(home, rest)
 	}
 	if !filepath.IsAbs(pattern) {
 		pattern = filepath.Join(dir, pattern)
 	}
-	return filepath.Glob(pattern)
+	return pattern, nil
 }
 
 // display shortens paths inside the config dir for error messages.
-func display(p string) string {
+func Display(p string) string {
 	if rel, err := filepath.Rel(filepath.Dir(Path()), p); err == nil && !strings.HasPrefix(rel, "..") {
 		return rel
 	}

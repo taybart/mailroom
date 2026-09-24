@@ -78,8 +78,13 @@ include = ["private.toml", "conf.d/*.toml", "~/work/mailroom.toml"]
 - Relative paths resolve against the file that includes them. `~/` means
   your home directory, and globs are allowed.
 - **A file that doesn't exist is skipped**, so the same public config works on
-  machines without the private file. Run `mailroom test <url>`: its `from:`
-  line lists the files that were actually read.
+  machines without the private file. To catch a typo in a file name, look at
+  **Config Files** in the menu (✓ loaded, ✗ not found). The log also gets a
+  `config: loaded …; missing …` line whenever that changes, and
+  `mailroom test <url>` prints `from:` and `missing:` lines.
+- Relative paths resolve from where the including file **is**, not from where
+  it links to. So if `config.toml` is a symlink into your dotfiles,
+  `private.toml` means `~/.config/mailroom/private.toml`.
 - Included files override the file that includes them. Their rules are
   checked **first** (in include order), and a `browser` or `browser_args` they
   set wins.
