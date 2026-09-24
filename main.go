@@ -47,6 +47,9 @@ func main() {
 		if len(d.Args) > 0 {
 			fmt.Printf("args: %q\n", d.Args)
 		}
+		if len(cfg.Files) > 1 {
+			fmt.Printf("from: %s\n", strings.Join(cfg.Files, ", "))
+		}
 	case cmd == "config":
 		p, err := rules.Ensure()
 		if err != nil {

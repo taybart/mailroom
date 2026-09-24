@@ -66,6 +66,27 @@ On macOS, launching with arguments runs `open -n`. Chromium browsers pass that
 to the window you already have open. Apps that don't do this will start a second
 copy of themselves, so use arguments only with browsers.
 
+### `include`
+
+Pulls in rules and settings from other files. This lets you keep basic rules
+in public dotfiles and work-only rules in a private file:
+
+```toml
+include = ["private.toml", "conf.d/*.toml", "~/work/mailroom.toml"]
+```
+
+- Relative paths resolve against the file that includes them. `~/` means
+  your home directory, and globs are allowed.
+- **A file that doesn't exist is skipped**, so the same public config works on
+  machines without the private file. Run `mailroom test <url>`: its `from:`
+  line lists the files that were actually read.
+- Included files override the file that includes them. Their rules are
+  checked **first** (in include order), and a `browser` or `browser_args` they
+  set wins.
+- Included files can include other files. A file that ends up including itself
+  is an error.
+- Each file is parsed separately, so an error names the file it's in.
+
 ### `[[rule]]`
 
 Rules are checked from top to bottom, and the first match wins. Each rule needs

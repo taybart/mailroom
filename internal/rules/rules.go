@@ -6,16 +6,17 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-
-	"github.com/BurntSushi/toml"
 )
 
 type Config struct {
 	// Browser receives every web link that no rule claims.
-	Browser string `toml:"browser"`
+	Browser string
 	// BrowserArgs are passed to Browser on launch, e.g. a profile flag.
-	BrowserArgs []string `toml:"browser_args"`
-	Rules       []Rule   `toml:"rule"`
+	BrowserArgs []string
+	// Rules from included files come first, in include order.
+	Rules []Rule
+	// Files lists every config file that was read, main file first.
+	Files []string
 }
 
 type Rule struct {
@@ -46,42 +47,33 @@ type Decision struct {
 	Rule string
 }
 
-func Parse(data []byte) (*Config, error) {
-	var c Config
-	md, err := toml.Decode(string(data), &c)
-	if err != nil {
-		return nil, err
-	}
-	if und := md.Undecoded(); len(und) > 0 {
-		return nil, fmt.Errorf("unknown config keys: %v", und)
-	}
-	if c.Browser == "" {
-		c.Browser = DefaultBrowser()
-	}
-	for i := range c.Rules {
-		r := &c.Rules[i]
+// compile validates rules and prepares their matchers.
+func compile(rules []Rule) error {
+	for i := range rules {
+		r := &rules[i]
 		if r.Name == "" {
 			r.Name = fmt.Sprintf("rule %d", i+1)
 		}
 		if len(r.Match) == 0 && r.Regex == "" {
-			return nil, fmt.Errorf("%s: needs match or regex", r.Name)
+			return fmt.Errorf("%s: needs match or regex", r.Name)
 		}
 		if r.Regex != "" {
+			var err error
 			if r.re, err = regexp.Compile(r.Regex); err != nil {
-				return nil, fmt.Errorf("%s: %w", r.Name, err)
+				return fmt.Errorf("%s: %w", r.Name, err)
 			}
 		}
 		if r.Rewrite != "" && builtins[r.Rewrite] == nil && r.re == nil {
-			return nil, fmt.Errorf("%s: unknown rewrite %q (templates need regex)", r.Name, r.Rewrite)
+			return fmt.Errorf("%s: unknown rewrite %q (templates need regex)", r.Name, r.Rewrite)
 		}
 		if r.App == "" && r.Rewrite == "" && len(r.Args) == 0 {
-			return nil, fmt.Errorf("%s: needs app, args or rewrite", r.Name)
+			return fmt.Errorf("%s: needs app, args or rewrite", r.Name)
 		}
 		for j, p := range r.Match {
 			r.Match[j] = strings.ToLower(p)
 		}
 	}
-	return &c, nil
+	return nil
 }
 
 func (c *Config) Route(raw string) Decision {

@@ -42,17 +42,19 @@ func LogPath() string {
 // Load always returns a usable config. On error it returns one that sends
 // everything to the browser, so a broken config never eats a link.
 func Load() (*Config, error) {
-	data, err := os.ReadFile(Path())
+	p := Path()
+	data, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		data, err = []byte(Template()), nil
 	}
 	if err != nil {
 		return &Config{Browser: DefaultBrowser()}, err
 	}
-	c, err := Parse(data)
+	c, err := parse(data, p, nil)
 	if err != nil {
 		return fallback(data), err
 	}
+	c.finish()
 	return c, nil
 }
 
@@ -60,7 +62,7 @@ func Load() (*Config, error) {
 // long as the TOML itself is readable, so one bad rule doesn't switch
 // browsers on them.
 func fallback(data []byte) *Config {
-	var c Config
+	var c file
 	if _, err := toml.Decode(string(data), &c); err != nil || c.Browser == "" {
 		return &Config{Browser: DefaultBrowser()}
 	}
@@ -87,6 +89,10 @@ func Template() string {
 browser = %q
 # Launch arguments for browser, e.g. a Chromium profile:
 # browser_args = ["--profile-directory=Profile 1"]
+
+# Other config files to merge in. Missing files are skipped, and their rules
+# are checked before the ones below.
+# include = ["private.toml"]
 
 # Rules are checked top to bottom; the first match wins.
 #
