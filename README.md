@@ -186,8 +186,17 @@ proxy = "socks5://127.0.0.1:1055"
 
 Mailroom turns these rules into a PAC (proxy auto-config) script and serves
 it at `http://127.0.0.1:17923/proxy.pac` while the menubar app is running.
-Everything else goes direct. Point the browser at it once, with the browser
-fully quit:
+Everything else goes direct.
+
+To use it, tick **Use as System Proxy** in the menu. This sets the PAC as the
+automatic proxy for every enabled network service (Wi-Fi, Ethernet, VPNs), and
+Chromium browsers follow the system proxy settings by default. Safari and other
+apps that use the system proxy follow it too. Unticking it only turns off
+services that point at Mailroom's PAC. If the box is unticked on a new network
+(a dock you hadn't used before, say), tick it again to cover that network.
+
+To use the PAC in one browser only, launch it fully quit with the flag
+instead:
 
 ```sh
 open -a Vivaldi --args --proxy-pac-url=http://127.0.0.1:17923/proxy.pac
@@ -204,7 +213,8 @@ Check it at `vivaldi://net-internals/#proxy`. `mailroom pac` prints the script.
   host of an https URL but not its path, so path patterns (anything with a
   `/`) and `regex` are left out of the PAC. They still route clicked links, and
   Mailroom shows a warning in the menu and the log (and from `mailroom test`).
-- The PAC applies to the whole browser, every profile included, so keep
+- The PAC applies to the whole browser (or, as the system proxy, to every app
+  that uses it), every profile included, so keep
   proxied rules to the hosts that need the proxy. The first time a config
   has a proxy, the menubar icon gets a dot and a menu item explaining this.
   Once you've read it, it doesn't come back.
@@ -216,6 +226,8 @@ Check it at `vivaldi://net-internals/#proxy`. `mailroom pac` prints the script.
 
 - **Default Browser**: ticked when Mailroom is the default. Click it to claim
   the default.
+- **Use as System Proxy**: points macOS's automatic proxy setting at the
+  PAC. See [Proxying hosts](#proxying-hosts).
 - **Bypass Rules**: sends every link straight to `browser`.
 - **Recent**: the last 10 links and where each one went. Click one to reopen it
   in your browser.

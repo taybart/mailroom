@@ -56,9 +56,9 @@ type app struct {
 	summary     string // last logged config state
 	pac         string // last PAC built from a config without errors
 
-	mErr, mWarn, mProxy, mDefault, mBypass, mFilesMenu *systray.MenuItem
-	mRecent                                            [maxRecent]*systray.MenuItem
-	mFiles                                             [maxFiles]*systray.MenuItem
+	mErr, mWarn, mProxy, mDefault, mSysProxy, mBypass, mFilesMenu *systray.MenuItem
+	mRecent                                                       [maxRecent]*systray.MenuItem
+	mFiles                                                        [maxFiles]*systray.MenuItem
 }
 
 func runApp() {
@@ -180,6 +180,7 @@ func (a *app) onReady() {
 	a.mProxy = systray.AddMenuItem("● New: proxy rules apply browser-wide…", "What proxy does")
 	a.mProxy.Hide()
 	a.mDefault = systray.AddMenuItemCheckbox("Default Browser", "Make Mailroom the default browser", false)
+	a.mSysProxy = systray.AddMenuItemCheckbox("Use as System Proxy", "Point macOS's automatic proxy setting at "+rules.PACURL(), false)
 	a.mBypass = systray.AddMenuItemCheckbox("Bypass Rules", "Send every link to your browser", false)
 	systray.AddSeparator()
 	mRecentMenu := systray.AddMenuItem("Recent", "Click one to reopen it in your browser")
@@ -209,6 +210,7 @@ func (a *app) onReady() {
 		// System Settings or to the config files.
 		for {
 			a.refreshDefault()
+			a.refreshSysProxy()
 			a.load()
 			time.Sleep(5 * time.Second)
 		}
@@ -231,6 +233,8 @@ func (a *app) onReady() {
 				log.Print("not running from an app bundle; can't become default browser")
 			}
 			time.AfterFunc(2*time.Second, a.refreshDefault)
+		case <-a.mSysProxy.ClickedCh:
+			a.toggleSysProxy()
 		case <-a.mBypass.ClickedCh:
 			a.mu.Lock()
 			a.bypass = !a.bypass
@@ -260,7 +264,9 @@ func (a *app) explainProxy() {
 	macos.Alert("Proxy rules apply to the whole browser",
 		"Your config sends these hosts through a proxy:\n\n  "+strings.Join(hosts, "\n  ")+
 			"\n\nThis covers everything the browser loads from them, in every profile, "+
-			"not only links you click. It takes effect in a browser launched with:\n\n"+
+			"not only links you click. It takes effect when Use as System Proxy is on "+
+			"(then Safari and other apps that follow the system proxy use it too), "+
+			"or in a browser launched with:\n\n"+
 			"  --proxy-pac-url="+rules.PACURL()+
 			"\n\nKeep proxied rules to the hosts that need the proxy. "+
 			"Run `mailroom pac` to see exactly what's sent where.")
@@ -276,6 +282,31 @@ func (a *app) explainProxy() {
 
 func showLog() {
 	exec.Command("open", "-a", "Console", rules.LogPath()).Start()
+}
+
+func (a *app) refreshSysProxy() {
+	if macos.SystemPAC(rules.PACURL()) {
+		a.mSysProxy.Check()
+	} else {
+		a.mSysProxy.Uncheck()
+	}
+}
+
+// toggleSysProxy turns the system PAC on or off for every network service.
+// When it's on but the current network wasn't covered, turning it "on"
+// again picks that network up.
+func (a *app) toggleSysProxy() {
+	var err error
+	if a.mSysProxy.Checked() {
+		err = macos.ClearSystemPAC(rules.PACURL())
+	} else {
+		err = macos.SetSystemPAC(rules.PACURL())
+	}
+	if err != nil {
+		log.Printf("system proxy: %v", err)
+	}
+	a.refreshSysProxy()
+	log.Printf("system proxy: on=%v", a.mSysProxy.Checked())
 }
 
 func (a *app) refreshDefault() {
