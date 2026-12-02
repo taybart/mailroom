@@ -55,11 +55,15 @@ func parse(data []byte, path string, stack []string) (*Config, error) {
 	if und := md.Undecoded(); len(und) > 0 {
 		return nil, fmt.Errorf("%sunknown config keys: %v", prefix, und)
 	}
-	if err := compile(f.Rules); err != nil {
+	warnings, err := compile(f.Rules)
+	if err != nil {
 		return nil, fmt.Errorf("%s%w", prefix, err)
 	}
 
 	c := &Config{Browser: f.Browser, BrowserArgs: f.BrowserArgs}
+	for _, w := range warnings {
+		c.Warnings = append(c.Warnings, prefix+w)
+	}
 	if path != "" {
 		c.Files = []string{path}
 	}
@@ -99,6 +103,7 @@ func parse(data []byte, path string, stack []string) (*Config, error) {
 			included = append(included, inc.Rules...)
 			c.Files = append(c.Files, inc.Files...)
 			c.Missing = append(c.Missing, inc.Missing...)
+			c.Warnings = append(c.Warnings, inc.Warnings...)
 		}
 	}
 	c.Rules = append(included, f.Rules...)

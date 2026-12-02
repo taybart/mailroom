@@ -19,6 +19,9 @@ type Config struct {
 	Files []string
 	// Missing lists includes that matched no file, resolved to full paths.
 	Missing []string
+	// Warnings are problems that don't stop the config from loading, each
+	// prefixed with its file and rule.
+	Warnings []string
 }
 
 type Rule struct {
@@ -36,8 +39,14 @@ type Rule struct {
 	// Args are passed to App on launch. Without App, they apply to the
 	// browser a rewritten web URL falls back to.
 	Args []string `toml:"args"`
+	// Proxy routes the matched hosts through a proxy inside the browser,
+	// via the generated PAC file. A rule with only a proxy doesn't affect
+	// where clicked links go.
+	Proxy string `toml:"proxy"`
 
-	re *regexp.Regexp
+	re       *regexp.Regexp
+	pac      string   // Proxy as a PAC directive
+	pacHosts []string // the Match patterns a PAC script can test
 }
 
 // Decision is the outcome of routing a URL. App is empty only for non-web
@@ -49,33 +58,41 @@ type Decision struct {
 	Rule string
 }
 
-// compile validates rules and prepares their matchers.
-func compile(rules []Rule) error {
+// compile validates rules and prepares their matchers. Warnings come back
+// prefixed with the rule's name.
+func compile(rules []Rule) (warnings []string, err error) {
 	for i := range rules {
 		r := &rules[i]
 		if r.Name == "" {
 			r.Name = fmt.Sprintf("rule %d", i+1)
 		}
 		if len(r.Match) == 0 && r.Regex == "" {
-			return fmt.Errorf("%s: needs match or regex", r.Name)
+			return nil, fmt.Errorf("%s: needs match or regex", r.Name)
 		}
 		if r.Regex != "" {
 			var err error
 			if r.re, err = regexp.Compile(r.Regex); err != nil {
-				return fmt.Errorf("%s: %w", r.Name, err)
+				return nil, fmt.Errorf("%s: %w", r.Name, err)
 			}
 		}
 		if r.Rewrite != "" && builtins[r.Rewrite] == nil && r.re == nil {
-			return fmt.Errorf("%s: unknown rewrite %q (templates need regex)", r.Name, r.Rewrite)
+			return nil, fmt.Errorf("%s: unknown rewrite %q (templates need regex)", r.Name, r.Rewrite)
 		}
-		if r.App == "" && r.Rewrite == "" && len(r.Args) == 0 {
-			return fmt.Errorf("%s: needs app, args or rewrite", r.Name)
+		if !r.routes() && r.Proxy == "" {
+			return nil, fmt.Errorf("%s: needs app, args, rewrite or proxy", r.Name)
 		}
 		for j, p := range r.Match {
 			r.Match[j] = strings.ToLower(p)
 		}
+		ws, err := r.checkProxy()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", r.Name, err)
+		}
+		for _, w := range ws {
+			warnings = append(warnings, r.Name+": "+w)
+		}
 	}
-	return nil
+	return warnings, nil
 }
 
 func (c *Config) Route(raw string) Decision {
@@ -85,7 +102,7 @@ func (c *Config) Route(raw string) Decision {
 		return fallback
 	}
 	for _, r := range c.Rules {
-		if !r.matches(u, raw) {
+		if !r.routes() || !r.matches(u, raw) {
 			continue
 		}
 		out := raw
@@ -124,6 +141,12 @@ func IsWeb(s string) bool {
 		return true
 	}
 	return false
+}
+
+// routes reports whether the rule decides where clicked links go, as
+// opposed to only setting a proxy.
+func (r *Rule) routes() bool {
+	return r.App != "" || r.Rewrite != "" || len(r.Args) > 0
 }
 
 func (r *Rule) matches(u *url.URL, raw string) bool {

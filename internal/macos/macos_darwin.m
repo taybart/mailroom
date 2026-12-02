@@ -73,3 +73,18 @@ bool mrSetDefaultBrowser(void) {
 	}
 	return true;
 }
+
+void mrAlert(const char *title, const char *text) {
+	NSString *t = [NSString stringWithUTF8String:title];
+	NSString *x = [NSString stringWithUTF8String:text];
+	dispatch_sync(dispatch_get_main_queue(), ^{
+		// A menubar app isn't frontmost, so the alert would open behind
+		// other windows without this.
+		[NSApp activateIgnoringOtherApps:YES];
+		NSAlert *a = [NSAlert new];
+		a.messageText = t;
+		a.informativeText = x;
+		[a addButtonWithTitle:@"OK"];
+		[a runModal];
+	});
+}

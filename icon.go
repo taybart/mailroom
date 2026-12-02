@@ -9,8 +9,9 @@ import (
 )
 
 // icon draws a template (black + alpha) envelope for the menubar, so it
-// needs no asset files and adapts to light and dark menubars.
-func icon() []byte {
+// needs no asset files and adapts to light and dark menubars. pip adds a
+// dot in the top right corner to ask for attention.
+func icon(pip bool) []byte {
 	const size = 36
 	type seg struct{ x0, y0, x1, y1 float64 }
 	l, r, t, b := 4.0, 32.0, 9.0, 27.0
@@ -28,6 +29,16 @@ func icon() []byte {
 			}
 			// 2.5px stroke with a 1px antialiased edge.
 			a := math.Max(0, math.Min(1, 1.75-d))
+			if pip {
+				// A filled dot, with a gap cut into the envelope around it.
+				dd := math.Hypot(px-29, py-8)
+				switch {
+				case dd < 6:
+					a = math.Max(0, math.Min(1, 5.5-dd))
+				case dd < 8:
+					a *= math.Max(0, math.Min(1, dd-7))
+				}
+			}
 			img.SetNRGBA(x, y, color.NRGBA{A: uint8(a * 255)})
 		}
 	}

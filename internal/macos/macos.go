@@ -9,12 +9,16 @@ package macos
 #cgo CFLAGS: -fobjc-arc
 #cgo LDFLAGS: -framework Cocoa
 #include <stdbool.h>
+#include <stdlib.h>
 
 void mrRegisterHandlers(void);
 bool mrIsDefaultBrowser(void);
 bool mrSetDefaultBrowser(void);
+void mrAlert(const char *title, const char *text);
 */
 import "C"
+
+import "unsafe"
 
 var onURL func(string)
 
@@ -42,4 +46,13 @@ func IsDefaultBrowser() bool {
 // an app bundle.
 func SetDefaultBrowser() bool {
 	return bool(C.mrSetDefaultBrowser())
+}
+
+// Alert shows a modal dialog with an OK button and returns once it's
+// dismissed. Call it from any goroutine but the main thread.
+func Alert(title, text string) {
+	ct, cx := C.CString(title), C.CString(text)
+	defer C.free(unsafe.Pointer(ct))
+	defer C.free(unsafe.Pointer(cx))
+	C.mrAlert(ct, cx)
 }

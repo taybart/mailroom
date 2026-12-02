@@ -106,6 +106,7 @@ at least one matcher (`match` or `regex`) and at least one action (`app` or
 | `rewrite` | string           | A built-in rewrite, or a replacement template when `regex` is set. |
 | `app`     | string           | App that opens the URL, in the same format as `browser`. |
 | `args`    | array of strings | Launch arguments for `app`. If `app` is left out, they are passed to `browser` instead of `browser_args`, which is how you send a site to another profile of the same browser. |
+| `proxy`   | string           | Proxy for these hosts inside the browser, e.g. `socks5://127.0.0.1:1055`. See [Proxying hosts](#proxying-hosts). |
 
 **`match` patterns**
 
@@ -168,6 +169,48 @@ name = "Work profile"
 match = ["*.slack.com", "docs.google.com"]
 args = ["--profile-directory=Profile 1"]  # same browser, other profile
 ```
+
+## Proxying hosts
+
+A rule with `proxy` also sends the hosts it matches through that proxy
+inside the browser, not just the links you click. This is for things like a
+second Tailscale daemon whose SOCKS proxy reaches a work tailnet:
+
+```toml
+[[rule]]
+name = "Work tailnet"
+match = ["*.corp-tailnet.ts.net", "internal.workco.com"]
+args = ["--profile-directory=Profile 1"]
+proxy = "socks5://127.0.0.1:1055"
+```
+
+Mailroom turns these rules into a PAC (proxy auto-config) script and serves
+it at `http://127.0.0.1:17923/proxy.pac` while the menubar app is running.
+Everything else goes direct. Point the browser at it once, with the browser
+fully quit:
+
+```sh
+open -a Vivaldi --args --proxy-pac-url=http://127.0.0.1:17923/proxy.pac
+```
+
+Check it at `vivaldi://net-internals/#proxy`. `mailroom pac` prints the script.
+
+- `proxy` takes `socks5://`, `socks4://`, `http://` or `https://`, with a
+  port. Use `socks5://` for Tailscale, so tailnet names resolve on the proxy's
+  side.
+- A rule with only `proxy` (no `app`, `args` or `rewrite`) changes the
+  browser's routing but not where clicked links go.
+- The proxy only uses a rule's host patterns. Browsers give PAC scripts the
+  host of an https URL but not its path, so path patterns (anything with a
+  `/`) and `regex` are left out of the PAC. They still route clicked links, and
+  Mailroom shows a warning in the menu and the log (and from `mailroom test`).
+- The PAC applies to the whole browser, every profile included, so keep
+  proxied rules to the hosts that need the proxy. The first time a config
+  has a proxy, the menubar icon gets a dot and a menu item explaining this.
+  Once you've read it, it doesn't come back.
+- Browsers cache the PAC. After changing a proxied rule, click **Re-apply
+  settings** in `vivaldi://net-internals/#proxy` (or restart the browser).
+- If the config has an error, Mailroom keeps serving the last good PAC.
 
 ## Menubar
 

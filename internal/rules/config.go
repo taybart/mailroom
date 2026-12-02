@@ -35,6 +35,12 @@ func Path() string {
 	return filepath.Join(xdgDir("XDG_CONFIG_HOME", ".config"), "mailroom", "config.toml")
 }
 
+// StatePath is where Mailroom keeps a small piece of state, like whether a
+// notice has been seen.
+func StatePath(name string) string {
+	return filepath.Join(xdgDir("XDG_STATE_HOME", ".local/state"), "mailroom", name)
+}
+
 func LogPath() string {
 	return filepath.Join(xdgDir("XDG_STATE_HOME", ".local/state"), "mailroom", "mailroom.log")
 }
@@ -108,6 +114,9 @@ browser = %q
 #           the handler for a rewritten non-web URL like zoommtg://.
 #   args    launch arguments for app; without app they go to browser, which
 #           is how you send a site to a different browser profile.
+#   proxy   send these hosts through a proxy inside the browser too, e.g.
+#           "socks5://127.0.0.1:1055". Uses host patterns only. Served as a PAC
+#           file at %s
 
 [[rule]]
 name = "Zoom meetings"
@@ -133,5 +142,5 @@ rewrite = 'linear://$1'
 # name = "Work in Chrome"
 # match = ["*.atlassian.net", "github.com/my-org/*"]
 # app = "Google Chrome"
-`, DefaultBrowser())
+`, DefaultBrowser(), PACURL())
 }

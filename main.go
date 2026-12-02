@@ -18,6 +18,7 @@ const usage = `usage: mailroom [command]
   open <url>     route a URL and open it
   test <url>     show where a URL would go without opening it
   config         print the config path, creating it if needed
+  pac            print the proxy auto-config script built from the rules
   install        register as a browser (Linux)
 `
 
@@ -53,12 +54,24 @@ func main() {
 		if len(cfg.Missing) > 0 {
 			fmt.Printf("missing: %s\n", displayAll(cfg.Missing))
 		}
+		for _, w := range cfg.Warnings {
+			fmt.Printf("warning: %s\n", w)
+		}
 	case cmd == "config":
 		p, err := rules.Ensure()
 		if err != nil {
 			log.Fatal(err)
 		}
 		fmt.Println(p)
+	case cmd == "pac":
+		cfg, err := rules.Load()
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, w := range cfg.Warnings {
+			fmt.Fprintln(os.Stderr, "warning:", w)
+		}
+		fmt.Print(cfg.PAC())
 	case cmd == "install":
 		if err := install(); err != nil {
 			log.Fatal(err)
