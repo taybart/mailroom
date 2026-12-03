@@ -184,6 +184,9 @@ args = ["--profile-directory=Profile 1"]
 proxy = "socks5://127.0.0.1:1055"
 ```
 
+Setting up that second daemon as a LaunchAgent is covered in
+[docs/tailscale.md](docs/tailscale.md).
+
 Mailroom turns these rules into a PAC (proxy auto-config) script and serves
 it at `http://127.0.0.1:17923/proxy.pac` while the menubar app is running.
 Everything else goes direct.
