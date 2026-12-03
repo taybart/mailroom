@@ -117,6 +117,9 @@ browser = %q
 #   proxy   send these hosts through a proxy inside the browser too, e.g.
 #           "socks5://127.0.0.1:1055". Uses host patterns only. Served as a PAC
 #           file at %s
+#   resolver resolve these hosts before handing them to a socks5 proxy.
+#           "tailscale:<socket>" uses the DNS of the userspace tailscaled
+#           behind the proxy (split DNS and private zones included).
 
 [[rule]]
 name = "Zoom meetings"

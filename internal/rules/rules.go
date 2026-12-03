@@ -43,10 +43,19 @@ type Rule struct {
 	// via the generated PAC file. A rule with only a proxy doesn't affect
 	// where clicked links go.
 	Proxy string `toml:"proxy"`
+	// Resolver resolves the matched hosts before they're handed to a socks5
+	// Proxy, for proxies whose own resolver can't see a private zone. When
+	// set, the PAC sends the hosts to Mailroom's relay, which does the
+	// lookup. The only kind so far is "tailscale:<socket>": the LocalAPI
+	// socket of the tailscaled behind Proxy, whose DNS (split DNS included)
+	// answers the lookup.
+	Resolver string `toml:"resolver"`
 
 	re       *regexp.Regexp
 	pac      string   // Proxy as a PAC directive
 	pacHosts []string // the Match patterns a PAC script can test
+	upstream string   // Proxy's host:port, for the relay
+	tsSocket string   // Resolver's tailscaled socket, ~ expanded
 }
 
 // Decision is the outcome of routing a URL. App is empty only for non-web

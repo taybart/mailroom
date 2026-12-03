@@ -1,6 +1,8 @@
 package rules
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -102,5 +104,59 @@ proxy = "socks5://127.0.0.1:1055"
 	}
 	if d := c.Route("https://github.com/org/repo"); d.Rule != "Work" {
 		t.Errorf("path pattern stopped routing links: %+v", d)
+	}
+}
+
+func TestPACTailscaleRelay(t *testing.T) {
+	c, err := Parse([]byte(`
+[[rule]]
+name = "Other"
+match = ["grafana.corp"]
+proxy = "http://10.0.0.1:3128"
+
+[[rule]]
+name = "Work tailnet"
+match = ["*.corp.local", "corp.ts.net"]
+proxy = "socks5://127.0.0.1:1055"
+resolver = "tailscale:~/.local/share/tailscale-work/tailscaled.sock"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pac := c.PAC()
+	if !strings.Contains(pac, `return "SOCKS5 `+RelayAddr+`";`) || strings.Contains(pac, "1055") {
+		t.Errorf("resolver rule should point the PAC at the relay:\n%s", pac)
+	}
+
+	home, _ := os.UserHomeDir()
+	sock := filepath.Join(home, ".local/share/tailscale-work/tailscaled.sock")
+	want := ProxyRoute{Rule: "Work tailnet", Upstream: "127.0.0.1:1055", Tailscale: sock}
+	for _, h := range []string{"svc.corp.local", "Svc.Corp.Local.", "corp.ts.net", "box.corp.ts.net"} {
+		if got, ok := c.ProxyFor(h); !ok || got != want {
+			t.Errorf("ProxyFor(%q) = %+v, %v", h, got, ok)
+		}
+	}
+	for _, h := range []string{"grafana.corp", "corp.local", "example.com", "notcorp.ts.net"} {
+		if got, ok := c.ProxyFor(h); ok {
+			t.Errorf("ProxyFor(%q) = %+v, want no relay route", h, got)
+		}
+	}
+	if hosts := c.ProxiedHosts(); !strings.Contains(strings.Join(hosts, "\n"), "*.corp.local → socks5://127.0.0.1:1055 (resolver tailscale:~/.local/share/tailscale-work/tailscaled.sock)") {
+		t.Errorf("ProxiedHosts = %q", hosts)
+	}
+}
+
+func TestResolverErrors(t *testing.T) {
+	for _, tc := range []struct{ rule, want string }{
+		{`proxy = "http://127.0.0.1:1056"` + "\n" + `resolver = "tailscale:/tmp/ts.sock"`, "socks5"},
+		{`app = "Firefox"` + "\n" + `resolver = "tailscale:/tmp/ts.sock"`, "socks5"},
+		{`proxy = "socks5://127.0.0.1:1055"` + "\n" + `resolver = "tailscale:ts.sock"`, "absolute"},
+		{`proxy = "socks5://127.0.0.1:1055"` + "\n" + `resolver = "/tmp/ts.sock"`, "tailscale:<socket>"},
+		{`proxy = "socks5://127.0.0.1:1055"` + "\n" + `resolver = "tcp://10.0.0.2:53"`, "tailscale:<socket>"},
+	} {
+		_, err := Parse([]byte("[[rule]]\nmatch = [\"x.local\"]\n" + tc.rule + "\n"))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s:\nerr = %v, want it to mention %q", tc.rule, err, tc.want)
+		}
 	}
 }

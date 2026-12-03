@@ -107,6 +107,7 @@ at least one matcher (`match` or `regex`) and at least one action (`app` or
 | `app`     | string           | App that opens the URL, in the same format as `browser`. |
 | `args`    | array of strings | Launch arguments for `app`. If `app` is left out, they are passed to `browser` instead of `browser_args`, which is how you send a site to another profile of the same browser. |
 | `proxy`   | string           | Proxy for these hosts inside the browser, e.g. `socks5://127.0.0.1:1055`. See [Proxying hosts](#proxying-hosts). |
+| `resolver` | string          | Resolves these hosts before handing them to a `socks5://` `proxy`. `tailscale:<socket>` uses the DNS of the userspace `tailscaled` behind the proxy. See [Split DNS](#split-dns-and-private-zones). |
 
 **`match` patterns**
 
@@ -224,6 +225,36 @@ Check it at `vivaldi://net-internals/#proxy`. `mailroom pac` prints the script.
 - Browsers cache the PAC. After changing a proxied rule, click **Re-apply
   settings** in `vivaldi://net-internals/#proxy` (or restart the browser).
 - If the config has an error, Mailroom keeps serving the last good PAC.
+
+### Split DNS and private zones
+
+A userspace `tailscaled`'s SOCKS5 server only knows MagicDNS names. It
+resolves any other name with macOS's resolver, which never sees the
+tailnet's split DNS. So names in a private zone served through a subnet
+router (a Route 53 private zone like `*.corp.local`, for example) time out
+through the proxy, even though `tailscale dns query` answers them. Names
+ending in `.local` are worse still: macOS sends them to multicast DNS.
+
+Add a `resolver` to the rule, `tailscale:` followed by the daemon's `--socket`:
+
+```toml
+[[rule]]
+name = "Work tailnet"
+match = ["corp.local", "corp-tailnet.ts.net"]
+proxy = "socks5://127.0.0.1:1055"
+resolver = "tailscale:~/.local/share/tailscale-work/tailscaled.sock"
+```
+
+The PAC then sends these hosts to Mailroom's own SOCKS5 relay at
+`127.0.0.1:17924`. It looks each name up with that daemon's resolver
+(through its LocalAPI, the way `tailscale dns query` does), then hands the
+daemon the IP address. If the lookup fails, the name is passed on as before.
+Answers are cached for their DNS TTL (at least 5 seconds).
+
+- Check a name without a browser: `mailroom resolve svc.corp.local`.
+- The relay runs only while the menubar app is running, the same as the PAC.
+- Tools outside the browser can use it too:
+  `curl --socks5-hostname 127.0.0.1:17924 http://svc.corp.local:8080/`.
 
 ## Menubar
 

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/taybart/mailroom/internal/opener"
 	"github.com/taybart/mailroom/internal/rules"
+	"github.com/taybart/mailroom/internal/tsdns"
 )
 
 const usage = `usage: mailroom [command]
@@ -19,6 +21,8 @@ const usage = `usage: mailroom [command]
   test <url>     show where a URL would go without opening it
   config         print the config path, creating it if needed
   pac            print the proxy auto-config script built from the rules
+  resolve <host> look a host up the way the relay does, with the resolver
+                 of the rule that proxies it
   install        register as a browser (Linux)
 `
 
@@ -72,6 +76,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "warning:", w)
 		}
 		fmt.Print(cfg.PAC())
+	case cmd == "resolve" && len(args) == 2:
+		if err := resolveHost(args[1]); err != nil {
+			fmt.Fprintln(os.Stderr, "mailroom:", err)
+			os.Exit(1)
+		}
 	case cmd == "install":
 		if err := install(); err != nil {
 			log.Fatal(err)
@@ -85,6 +94,26 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
+}
+
+func resolveHost(host string) error {
+	cfg, err := rules.Load()
+	if err != nil {
+		return err
+	}
+	r, ok := cfg.ProxyFor(host)
+	if !ok {
+		return fmt.Errorf("no proxied rule with a resolver matches %s", host)
+	}
+	fmt.Printf("rule:  %s\nvia:   %s\nproxy: socks5://%s\n", r.Rule, r.Tailscale, r.Upstream)
+	addrs, err := new(tsdns.Resolver).Lookup(context.Background(), r.Tailscale, host)
+	if err != nil {
+		return err
+	}
+	for _, a := range addrs {
+		fmt.Printf("addr:  %s\n", a)
+	}
+	return nil
 }
 
 // route loads the config fresh, so edits apply on the next click.

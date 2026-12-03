@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,7 +19,9 @@ import (
 
 	"github.com/taybart/mailroom/internal/macos"
 	"github.com/taybart/mailroom/internal/opener"
+	"github.com/taybart/mailroom/internal/relay"
 	"github.com/taybart/mailroom/internal/rules"
+	"github.com/taybart/mailroom/internal/tsdns"
 )
 
 // Cocoa must run on the main thread.
@@ -53,8 +56,10 @@ type app struct {
 	// proxied rules apply to the whole browser.
 	proxyNotice bool
 	files       []fileStatus
-	summary     string // last logged config state
-	pac         string // last PAC built from a config without errors
+	summary     string        // last logged config state
+	pac         string        // last PAC built from a config without errors
+	good        *rules.Config // last config without errors, for the relay
+	loaded      time.Time     // when load last ran
 
 	mErr, mWarn, mProxy, mDefault, mSysProxy, mBypass, mFilesMenu *systray.MenuItem
 	mRecent                                                       [maxRecent]*systray.MenuItem
@@ -67,6 +72,7 @@ func runApp() {
 	// Links that launched us arrive before onReady; handle() copes.
 	macos.HandleURLs(func(u string) { go a.handle(u) })
 	go a.servePAC()
+	go a.serveRelay()
 	systray.Run(a.onReady, nil)
 }
 
@@ -112,6 +118,10 @@ func (a *app) load() *rules.Config {
 	a.mu.Lock()
 	changed := summary != a.summary
 	a.summary, a.configErr, a.files, a.warnings = summary, err, files, cfg.Warnings
+	a.loaded = time.Now()
+	if err == nil {
+		a.good = cfg
+	}
 	a.proxied = cfg.ProxiedHosts()
 	notice := len(a.proxied) > 0 && !proxyNoticeSeen()
 	changed = changed || notice != a.proxyNotice
@@ -145,6 +155,48 @@ func (a *app) servePAC() {
 	if err := http.ListenAndServe(rules.PACAddr, mux); err != nil {
 		log.Printf("pac: %v", err)
 	}
+}
+
+// serveRelay runs the SOCKS5 relay that the PAC uses for rules with
+// tailscale. It resolves those hosts with the tailscaled's own DNS, which
+// that daemon's SOCKS5 server doesn't do, then passes them on to it.
+func (a *app) serveRelay() {
+	l, err := net.Listen("tcp", rules.RelayAddr)
+	if err != nil {
+		log.Printf("relay: %v", err)
+		return
+	}
+	s := &relay.Server{
+		Route:   a.relayRoute,
+		Resolve: new(tsdns.Resolver).Lookup,
+		Logf:    log.Printf,
+	}
+	log.Printf("relay: serving socks5://%s", rules.RelayAddr)
+	if err := s.Serve(l); err != nil {
+		log.Printf("relay: %v", err)
+	}
+}
+
+// relayRoute picks the route for one relayed connection. A browser opens
+// many connections, so the config is re-read at most every couple of
+// seconds, and a config with errors keeps the last good routes.
+func (a *app) relayRoute(host string) relay.Route {
+	a.mu.Lock()
+	stale := time.Since(a.loaded) > 2*time.Second
+	a.mu.Unlock()
+	if stale {
+		a.load()
+	}
+	a.mu.Lock()
+	cfg := a.good
+	a.mu.Unlock()
+	if cfg == nil {
+		return relay.Route{}
+	}
+	if r, ok := cfg.ProxyFor(host); ok {
+		return relay.Route{Upstream: r.Upstream, Tailscale: r.Tailscale}
+	}
+	return relay.Route{}
 }
 
 func (a *app) handle(u string) {

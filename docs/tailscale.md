@@ -122,6 +122,45 @@ proxy = "socks5://127.0.0.1:1055"
 Then tick **Use as System Proxy** in the Mailroom menu. Details and caveats
 are in [Proxying hosts](../README.md#proxying-hosts).
 
+## 7. Private DNS zones (split DNS)
+
+If the work tailnet pushes split DNS (DNS settings in the admin console,
+such as a Route 53 private zone reached through a subnet router), names in
+those zones won't resolve through the proxy on their own:
+
+```
+socks5: client connection failed: lookup svc.corp.local: i/o timeout
+```
+
+In userspace mode the daemon doesn't install DNS on the Mac
+(`dns: using dns.noopManager` in its log). Its SOCKS5 server resolves names
+that aren't MagicDNS with macOS's resolver, which knows nothing about the
+work tailnet's routes. That resolver sends other names to your *personal*
+tailnet's 100.100.100.100, and `.local` names to multicast DNS. The daemon's
+own resolver does know the routes:
+
+```sh
+tsw dns query svc.corp.local      # answers fine
+```
+
+Names in public DNS that point at private addresses (`*.rds.amazonaws.com`,
+for example) aren't affected, because any resolver can answer them.
+
+The fix is to add a `resolver` to the Mailroom rule, so Mailroom resolves
+these names with the daemon's resolver before proxying them:
+
+```toml
+[[rule]]
+name = "Work tailnet"
+match = ["*.your-tailnet.ts.net", "corp.local"]
+proxy = "socks5://127.0.0.1:1055"
+resolver = "tailscale:~/.local/share/tailscale-work/tailscaled.sock"
+```
+
+Check it with `mailroom resolve svc.corp.local`. See
+[Split DNS and private zones](../README.md#split-dns-and-private-zones) for
+how it works.
+
 ## Day to day
 
 ```sh
